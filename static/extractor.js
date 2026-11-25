@@ -211,7 +211,7 @@ async function procesaPagina(page, colPrevia) {
 
 async function extraerDePDF(file) {
   const buf = await file.arrayBuffer();
-  const pdf = await window.pdfjsLib.getDocument({ data: buf }).promise;
+  const pdf = await window.pdfjsLib.getDocument({ data: buf, isEvalSupported: false }).promise;
 
   let textoTotal = '';
   let marcajes = [];
@@ -315,7 +315,7 @@ function centroDeTexto(it, viewport) {
 // Devuelve { modulos: [{n, c}], nodos: [{n, c}] } si el PDF es un plano, o null.
 async function leePlano(file) {
   const buf = await file.arrayBuffer();
-  const pdf = await window.pdfjsLib.getDocument({ data: buf }).promise;
+  const pdf = await window.pdfjsLib.getDocument({ data: buf, isEvalSupported: false }).promise;
   const page = await pdf.getPage(1);
   const viewport = page.getViewport({ scale: 1 });
   const contenido = await page.getTextContent();
@@ -471,7 +471,7 @@ function datosPlanoCliente(texto) {
 
 async function leePlanoCliente(file) {
   const buf = await file.arrayBuffer();
-  const pdf = await window.pdfjsLib.getDocument({ data: buf }).promise;
+  const pdf = await window.pdfjsLib.getDocument({ data: buf, isEvalSupported: false }).promise;
   const page = await pdf.getPage(1);
   const contenido = await page.getTextContent();
   return datosPlanoCliente(contenido.items.map((i) => i.str).join('\n'));
