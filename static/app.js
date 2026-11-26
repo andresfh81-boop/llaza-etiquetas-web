@@ -538,13 +538,19 @@ function sincronizaModulosExtras(mods) {
 }
 
 // Etiquetas de componentes marcadas: [{nombre: 'CTRAL.', mod: '2'}, ...]
-// (mod vacío = una para toda la pérgola). La cantidad es por módulo.
+// (mod vacío = una para toda la pérgola). La cantidad es por módulo. Si no hay
+// módulos (ni en las hojas ni escritos) y se piden 2 o más de un componente,
+// salen numeradas M1, M2... para saber en qué módulo va cada una.
 function extrasMarcados() {
   const salida = [];
   for (const f of document.querySelectorAll('#extras-lista .extra-fila, #extras-lamas .extra-fila')) {
     if (!f.querySelector('.extra-chk').checked) continue;
     const n = Math.max(1, Math.min(99, parseInt(f.querySelector('.extra-cant').value, 10) || 1));
     const mods = parseModulos(f.querySelector('.extra-mods').value);
+    if (!mods.length && n > 1 && !hayInfoModulo && f.closest('#extras-lista')) {
+      for (let i = 1; i <= n; i++) salida.push({ nombre: f.dataset.nombre, mod: String(i) });
+      continue;
+    }
     for (const m of (mods.length ? mods.map(String) : [''])) {
       for (let i = 0; i < n; i++) salida.push({ nombre: f.dataset.nombre, mod: m });
     }
@@ -600,7 +606,7 @@ function regeneraAuto() {
       if (m) anadirFila(trad('T. SUP.') + ' ' + m[1], true, mod, 'TAPA SUP. ' + m[1]);
     }
   }
-  const mods = parseModulos(document.getElementById('auto-modulos').value);
+  const mods = modulosPergola();
   const tagMod = (n) => (hayInfoModulo ? String(n) : '');
   for (const n of mods) anadirFila('T' + n, true, tagMod(n), 'T' + n);
 
@@ -630,6 +636,15 @@ function regeneraAuto() {
   restauraDesmarcadas(desmarcadas);
   ordenaPorTipo();
   actualizaContador();
+}
+
+// Módulos de la pérgola. Si las hojas no traen el módulo y se escribe a mano un solo
+// número mayor que 1, es cuántos módulos son: "2" -> [1, 2].
+function modulosPergola() {
+  const texto = document.getElementById('auto-modulos').value;
+  const mods = parseModulos(texto);
+  if (!hayInfoModulo && /^\s*\d+\s*$/.test(texto) && mods[0] > 1) return parseModulos('1-' + mods[0]);
+  return mods;
 }
 
 // "1" -> [1]; "2-3" -> [2, 3]; "1, 3" -> [1, 3]. Máx. 20 módulos.
