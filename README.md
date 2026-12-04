@@ -38,6 +38,17 @@ palabra grande (UMARA, editable), el nº de pedido, opcionalmente
 "PLANO PÉRGOLA", la medida y los dos RAL. La página es del tamaño del
 sobre elegido (C4, B5, 175×229 o C5), no un A4.
 
+### Formato nuevo Umara (todo el pedido en un PDF)
+
+Desde diciembre de 2026 el pedido llega en un único PDF (planta, alzados,
+plano detalle, canalones, soportes, bases, taladros, plano eléctrico y, al
+final, la HOJA DE CORTE). La app lo reconoce sola: lee las pegatinas solo de
+las páginas de la hoja de corte, y del cajetín del plano saca la
+motorización («MOTORIZACIÓN: CHERUBINI») y los accesorios para marcar las
+centrales de luces, igual que con el plano del cliente. El color se lee
+también con el formato «COLOR ESTRUC: RAL 9416 …» y el nº de pedido con
+«Pedido 54007841».
+
 ### Plano del cliente
 
 Si junto a la hoja de corte se sube el plano que se manda al cliente (el que

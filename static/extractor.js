@@ -17,17 +17,18 @@
 
 const CABECERAS_MARCAJE = new Set(['marcaje', 'marcajes', 'marca', 'marcado', 'marcas']);
 
-const RE_HOJA = /(?:hoja\s+de\s+corte|hoja\s+corte|h\.?\s*corte|n[ºo°]\s*hoja|hoja\s*n[ºo°]?|orden\s+de\s+corte|orden\s+de\s+fabricaci[oó]n|of\.?\s*fabricaci[oó]n|n[ºo°]?\s*pedido|pedido\s*n[ºo°]?|albar[aá]n)\s*[:.\-nºo°]{0,4}\s*(\d{4,}[\dA-Z\-/.]{0,14}|[A-Z]{1,4}[\-/]?\d{3,}[\dA-Z\-/.]{0,10})/i;
+const RE_HOJA = /(?:hoja\s+de\s+corte|hoja\s+corte|h\.?\s*corte|n[ºo°]\s*hoja|hoja\s*n[ºo°]?|orden\s+de\s+corte|orden\s+de\s+fabricaci[oó]n|of\.?\s*fabricaci[oó]n|n[ºo°]?\s*pedido|pedido(?:\s*n[ºo°]?)?|albar[aá]n)\s*[:.\-nºo°]{0,4}\s*(\d{4,}[\dA-Z\-/.]{0,14}|[A-Z]{1,4}[\-/]?\d{3,}[\dA-Z\-/.]{0,10})/i;
 
 const RE_NUM_SUELTO = /(?<![\wº°])([A-Z]{0,4}\d{6,})(?![\w])/;
 
 // "COLOR ESTRUC: 7140 MATE" -> "7140". Solo el color de la estructura,
 // no el de las lamas (aunque suelen ser el mismo número).
-const RE_COLOR_ESTRUC = /color\s*estruc(?:tura)?\.?\s*:?\s*(\d{3,6})/i;
+// Formato nuevo (Umara): "COLOR ESTRUC: RAL 9416 BLANCO TRÁFICO TEXT." -> "9416".
+const RE_COLOR_ESTRUC = /color\s*estruc(?:tura)?\.?\s*:?\s*(?:RAL\s*)?(\d{3,6})/i;
 
 // "COLOR LAMAS: 9016" -> "9016" (RAL de las lamas, que puede ser distinto
-// del de la estructura).
-const RE_COLOR_LAMAS = /color\s*lamas?\.?\s*:?\s*(\d{3,6})/i;
+// del de la estructura). También "COLOR LAMAS: RAL 9016 ...".
+const RE_COLOR_LAMAS = /color\s*lamas?\.?\s*:?\s*(?:RAL\s*)?(\d{3,6})/i;
 
 // "DIMENSIONES: 3020 x 5450 mm" o "DIMENS. PÉRGOLA: 7380x8640 mm" ->
 // medida de la pérgola. (No coge "DIMENS. MÓDULO 1: ...", que es la de un módulo.)
@@ -209,9 +210,58 @@ async function procesaPagina(page, colPrevia) {
   };
 }
 
+// --- Formato nuevo Umara (pedido completo en un solo PDF) -------------------
+// Desde diciembre de 2026 llega un único PDF con todo el pedido: planta,
+// alzados, plano detalle, canalones, soportes, bases, taladros, plano eléctrico
+// y, al final, la HOJA DE CORTE. Las páginas de dibujo llevan cajetín con
+// "ESCALA:"; la hoja de corte no.
+
+async function textoDePagina(pdf, n) {
+  const page = await pdf.getPage(n);
+  const contenido = await page.getTextContent();
+  return contenido.items.map((i) => normalizaTexto(i.str)).filter((s) => s.trim()).join('\n');
+}
+
+// Devuelve { paginasHoja: [n…], paginasDibujo: [n…], textos: {n: texto} }.
+async function clasificaPaginas(pdf) {
+  const textos = {};
+  for (let n = 1; n <= pdf.numPages; n++) textos[n] = await textoDePagina(pdf, n);
+  const esHoja = (t) => /HOJA\s+DE\s+CORTE/i.test(t);
+  const esDibujo = (t) => /ESCALA\s*:/i.test(t);
+  const paginasHoja = [];
+  let dentro = false;
+  for (let n = 1; n <= pdf.numPages; n++) {
+    if (esHoja(textos[n])) { paginasHoja.push(n); dentro = true; }
+    // Continuación de la hoja de corte (página sin título ni cajetín de plano).
+    else if (dentro && !esDibujo(textos[n])) paginasHoja.push(n);
+    else dentro = false;
+  }
+  const paginasDibujo = Object.keys(textos).map(Number).filter((n) => esDibujo(textos[n]));
+  return { paginasHoja, paginasDibujo, textos };
+}
+
+// Datos del cajetín del plano (página 1) en el formato nuevo: la motorización
+// ("MOTORIZACIÓN: CHERUBINI") y lo que va entre "ACCESORIOS:" y "PEDIDO:".
+// Solo se mira ese trozo: la hoja de corte trae "LED PERIMETRAL: NO" y no
+// debe marcar la central del LED.
+function datosPlanoUmara(textoPlano) {
+  const m = textoPlano.match(/ACCESORIOS\s*:\s*([\s\S]*?)(?:\n\s*PEDIDO\s*:|$)/i);
+  if (!m) return null;
+  const accesorios = m[1];
+  const mot = textoPlano.match(/(?:MOTORIZACI.N|ELECTR.NICA)\s*:\s*([A-Za-z][\w\- ]*)/i);
+  return datosPlanoCliente('ACCESORIOS: ' + accesorios + '\nELECTRONICA: ' + (mot ? mot[1].trim() : ''));
+}
+
 async function extraerDePDF(file) {
   const buf = await file.arrayBuffer();
   const pdf = await window.pdfjsLib.getDocument({ data: buf, isEvalSupported: false }).promise;
+
+  // Si el PDF es el pedido completo (planos + hoja de corte), solo se leen las
+  // páginas de la hoja de corte, y del cajetín del plano salen las luces.
+  const clas = await clasificaPaginas(pdf);
+  const combinado = clas.paginasHoja.length > 0 && clas.paginasDibujo.length > 0;
+  const paginas = combinado ? clas.paginasHoja : Array.from({ length: pdf.numPages }, (_, i) => i + 1);
+  const planoCliente = combinado ? datosPlanoUmara(clas.textos[clas.paginasDibujo[0]]) : null;
 
   let textoTotal = '';
   let marcajes = [];
@@ -222,7 +272,7 @@ async function extraerDePDF(file) {
   let columnaEncontrada = false;
   let filasDatos = 0;
 
-  for (let n = 1; n <= pdf.numPages; n++) {
+  for (const n of paginas) {
     const page = await pdf.getPage(n);
     const r = await procesaPagina(page, colPrevia);
     textoTotal += '\n' + r.texto;
@@ -251,6 +301,9 @@ async function extraerDePDF(file) {
     aviso: null,
     nPaginas: pdf.numPages,
     columnaEncontrada,
+    // Formato nuevo: el PDF trae también el plano; de su cajetín salen las luces.
+    planoCliente,
+    paginasHoja: combinado ? paginas : null,
   };
 
   if (esEscaneado) {
@@ -316,6 +369,10 @@ function centroDeTexto(it, viewport) {
 async function leePlano(file) {
   const buf = await file.arrayBuffer();
   const pdf = await window.pdfjsLib.getDocument({ data: buf, isEvalSupported: false }).promise;
+  // Formato nuevo (pedido completo con HOJA DE CORTE): no es solo un plano.
+  for (let n = 1; n <= pdf.numPages; n++) {
+    if (/HOJA\s+DE\s+CORTE/i.test(await textoDePagina(pdf, n))) return null;
+  }
   const page = await pdf.getPage(1);
   const viewport = page.getViewport({ scale: 1 });
   const contenido = await page.getTextContent();
@@ -472,6 +529,11 @@ function datosPlanoCliente(texto) {
 async function leePlanoCliente(file) {
   const buf = await file.arrayBuffer();
   const pdf = await window.pdfjsLib.getDocument({ data: buf, isEvalSupported: false }).promise;
+  // Formato nuevo: si el PDF trae una HOJA DE CORTE no es solo el plano del
+  // cliente; lo lee extraerDePDF (que saca también las luces del cajetín).
+  for (let n = 1; n <= pdf.numPages; n++) {
+    if (/HOJA\s+DE\s+CORTE/i.test(await textoDePagina(pdf, n))) return null;
+  }
   const page = await pdf.getPage(1);
   const contenido = await page.getTextContent();
   return datosPlanoCliente(contenido.items.map((i) => i.str).join('\n'));
