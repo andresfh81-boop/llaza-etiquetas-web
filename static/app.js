@@ -160,7 +160,10 @@ async function procesarArchivosPDF(archivos) {
       // para saber a qué módulo pertenece cada pieza.
       const p = plano ? null : await leePlano(file).catch(() => null);
       if (p) { plano = p; nombrePlano = file.name; continue; }
-      lecturas.push({ nombre: file.name, r: await extraerDePDF(file) });
+      const r = await extraerDePDF(file);
+      // Formato nuevo (todo el pedido en un PDF): el cajetín del plano va dentro.
+      if (r.planoCliente && !cliente) { cliente = r.planoCliente; nombreCliente = file.name; }
+      lecturas.push({ nombre: file.name, r });
     } catch (err) {
       fallos.push(file.name + ' (' + err.message + ')');
     }
